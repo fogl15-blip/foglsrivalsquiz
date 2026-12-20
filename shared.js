@@ -129,6 +129,65 @@ function setClipStop(el, stopAt) {
   }, 40);
 }
 
+// ── Hinweis-Fragen & Stille Post ─────────────────
+// q.display   = große Rätselanzeige (Emojis, „verstümmelter“ Name)
+// q.explain   = Erklärung, die bei der Auflösung alle sehen
+// q.hints     = ["…", …]  Hinweise, nacheinander aufgedeckt (erster sofort);
+//               Punkte: q.hintPoints beim ersten Hinweis, je Hinweis 1 weniger (min. 1)
+// q.steps     = [{lang, text, de, twist}]  Übersetzungsweg vom Original zum Ergebnis;
+//               „Schritt zurück“ deckt die Zwischenschritte von hinten auf (−1 Pkt. je Schritt)
+// session.hintsShown = wie viele Hinweise/Schritte gerade aufgedeckt sind
+function qHints(q) { return Array.isArray(q?.hints) ? q.hints.filter(h => String(h ?? '').trim()) : []; }
+function qSteps(q) { return Array.isArray(q?.steps) ? q.steps.filter(s => s && (s.text || s.lang)) : []; }
+function hintMax(q) { return qHints(q).length || Math.max(0, qSteps(q).length - 2); }
+function hintsInitial(q) { return qHints(q).length ? 1 : 0; }
+function isHintQ(q) { return hintMax(q) > 0; }
+function clampHints(q, shown) {
+  return Math.min(hintMax(q), Math.max(hintsInitial(q), parseInt(shown) || 0));
+}
+function hintPoints(q, shown) {
+  shown = clampHints(q, shown);
+  if (qHints(q).length) return Math.max(1, (q.hintPoints || q.points || 10) - (shown - 1));
+  if (qSteps(q).length) return Math.max(1, (q.points || 3) - shown);
+  return q?.points || 1;
+}
+
+function buildDisplayHtml(q) {
+  return q?.display ? `<div class="q-display-big">${esc(q.display)}</div>` : '';
+}
+
+// mode: 'player' = nur aufgedeckte, 'host' = alle (verdeckte gedimmt), 'reveal' = alle nach der Auflösung
+function buildHintsHtml(q, shown, mode = 'player') {
+  const hints = qHints(q);
+  if (!hints.length) return '';
+  shown = clampHints(q, shown);
+  const start = q.hintPoints || q.points || 10;
+  const list = mode === 'player' ? hints.slice(0, shown) : hints;
+  return `<ol class="hint-list">${list.map((h, i) => {
+    const open = i < shown;
+    const cls = open ? (i === shown - 1 && mode !== 'reveal' ? 'open now' : 'open') : 'closed';
+    return `<li class="${cls}"><b>${Math.max(1, start - i)} P.</b><span>${esc(h)}</span></li>`;
+  }).join('')}</ol>`;
+}
+
+// mode: 'ladder' = die letzten `shown` Zwischenschritte (vom Ergebnis rückwärts), 'full' = ganzer Weg
+function buildStepsHtml(q, shown, mode = 'full') {
+  const steps = qSteps(q);
+  if (!steps.length) return '';
+  const row = (s, i) => `<li class="step${s.twist ? ' twist' : ''}">
+      <span class="step-lang">${esc(s.lang || '')}</span>
+      <span class="step-text">${esc(s.text || '')}</span>
+      ${s.de ? `<span class="step-de">${s.twist ? '⚡ ' : ''}${esc(s.de)}</span>` : ''}
+    </li>`;
+  if (mode === 'ladder') {
+    shown = clampHints(q, shown);
+    if (!shown) return '';
+    const back = steps.slice(1, -1).slice(-shown).reverse();
+    return `<div class="steps-box ladder"><div class="steps-title">⏪ Rückwärts aufgedeckt</div><ol class="steps">${back.map(row).join('')}</ol></div>`;
+  }
+  return `<div class="steps-box"><div class="steps-title">🔁 Der Weg durch die Sprachen</div><ol class="steps">${steps.map(row).join('')}</ol></div>`;
+}
+
 // ── Rundenstatistik (session/stats/<pid>: buzzes, first, correct, wrong) ──
 function incStat(pid, key) {
   if (!pid) return;

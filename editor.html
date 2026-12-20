@@ -4,12 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QuizBuzz – Fragen-Editor</title>
-<link rel="stylesheet" href="shared.css?v=20261022b">
-<script src="firebase-config.js?v=20261022b"></script>
+<link rel="stylesheet" href="shared.css?v=20261220a">
+<script src="firebase-config.js?v=20261220a"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
-<script src="shared.js?v=20261022b"></script>
+<script src="shared.js?v=20261220a"></script>
 <style>
 /* ── Layout ── */
 header {
@@ -499,6 +499,9 @@ function renderQuestions() {
       <div class="q-body">
         <span class="q-type-badge type-${q.type}">${typeMeta.icon} ${typeMeta.label}</span>
         <div class="q-question">${esc(q.question || '(keine Frage)')}</div>
+        ${q.display ? `<div style="font-family:'Rajdhani',sans-serif;font-size:1.5rem;font-weight:700;margin:2px 0 4px;">${esc(q.display)}</div>` : ''}
+        ${qHints(q).length ? `<div class="q-audio-badge" style="color:#ffd54f;background:rgba(255,213,79,0.1)">💡 ${qHints(q).length} Hinweise · ${q.hintPoints || 10} → 1 Pkt.</div>` : ''}
+        ${qSteps(q).length ? `<div class="q-audio-badge" style="color:#8896ff;background:rgba(136,150,255,0.1)">🔁 ${qSteps(q).map(s => s.lang).join(' → ')}</div>` : ''}
         ${mediaHtml}
         <div class="q-answer">Antwort: <span>${esc(q.answer || '–')}</span></div>
         <div class="q-meta">
@@ -610,7 +613,8 @@ function buildQForm(type, q) {
     <div class="form-row">
       <label>Host-Notiz (optional, sehen nur du im Host – nie die Spieler)</label>
       <input class="input" id="qf-hostnote" placeholder="z. B. Punkteaufteilung, Hintergrundinfo …" value="${esc(q?.hostNote||'')}">
-    </div>`;
+    </div>
+    ${buildSpecialFields(q)}`;
 
   let mediaFields = '';
   if (type === 'image' || type === 'combo') {
@@ -705,6 +709,49 @@ function buildQForm(type, q) {
       </select>
       <div id="reveal-fields"></div>
     </div>`;
+}
+
+// Spezialrunden: Rätselanzeige (Emojis), Erklärung, 10 Hinweise, Stille-Post-Weg
+function stepsToText(steps) {
+  return (steps || []).map(s => [s.lang || '', s.text || '', s.de || ''].join(' | ') + (s.twist ? ' | ⚡' : '')).join('\n');
+}
+function parseSteps(text) {
+  return String(text || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+    const [lang = '', txt = '', de = '', flag = ''] = l.split('|').map(s => s.trim());
+    const step = { lang, text: txt, de };
+    if (/[⚡x!*]/i.test(flag)) step.twist = true;
+    return step;
+  });
+}
+function buildSpecialFields(q) {
+  const hints = qHints(q), steps = qSteps(q);
+  const open = !!(q?.display || q?.explain || hints.length || steps.length);
+  return `
+    <details class="form-special" ${open ? 'open' : ''} style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+      <summary style="cursor:pointer;font-size:0.82rem;font-weight:600;color:var(--muted);">🧩 Spezialrunden (Emoji-Rätsel, 10 Hinweise, Stille Post)</summary>
+      <div style="display:flex;flex-direction:column;gap:12px;margin-top:12px;">
+        <div class="form-row">
+          <label>Große Rätselanzeige (z. B. Emojis oder der „verstümmelte“ Name)</label>
+          <input class="input" id="qf-display" placeholder="z. B. ⚽🥅⚡" value="${esc(q?.display||'')}">
+        </div>
+        <div class="form-row">
+          <label>Erklärung bei der Auflösung (sehen alle)</label>
+          <input class="input" id="qf-explain" placeholder="z. B. „Tor!“ klingt wie Thor" value="${esc(q?.explain||'')}">
+        </div>
+        <div class="form-row">
+          <label>Hinweise – einer pro Zeile, der Reihe nach aufgedeckt (der erste sofort)</label>
+          <textarea class="input" id="qf-hints" rows="6" placeholder="Schwerster Hinweis zuerst …">${esc(hints.join('\n'))}</textarea>
+        </div>
+        <div class="form-row">
+          <label>Punkte beim ersten Hinweis (danach je Hinweis 1 weniger, mindestens 1)</label>
+          <input class="input" type="number" id="qf-hintPoints" min="1" max="20" value="${esc(q?.hintPoints || 10)}" style="width:100px;">
+        </div>
+        <div class="form-row">
+          <label>Stille Post – eine Zeile pro Schritt: Sprache | Text | Bedeutung | ⚡ (= hier kippt die Bedeutung)</label>
+          <textarea class="input" id="qf-steps" rows="6" placeholder="Englisch | Spider-Man | Spinnen-Mann&#10;Spanisch | El Hombre Araña | araña = Spinne … oder Kronleuchter | ⚡&#10;Deutsch | Der Kronleuchter-Mann |">${esc(stepsToText(steps))}</textarea>
+        </div>
+      </div>
+    </details>`;
 }
 
 function buildVideoEmbed(url) {
@@ -829,6 +876,15 @@ async function saveQuestion() {
   if (currentType === 'video') {
     data.videoUrl = document.getElementById('qf-videoUrl')?.value.trim() || '';
   }
+
+  // Spezialrunden (leere Felder werden in der DB gelöscht)
+  const hints = String(document.getElementById('qf-hints')?.value || '').split('\n').map(s => s.trim()).filter(Boolean);
+  const steps = parseSteps(document.getElementById('qf-steps')?.value);
+  data.display = document.getElementById('qf-display')?.value.trim() || null;
+  data.explain = document.getElementById('qf-explain')?.value.trim() || null;
+  data.hints = hints.length ? hints : null;
+  data.hintPoints = hints.length ? (parseInt(document.getElementById('qf-hintPoints')?.value) || 10) : null;
+  data.steps = steps.length ? steps : null;
 
   // Reveal medium
   const revealType = document.getElementById('qf-reveal-type')?.value || '';

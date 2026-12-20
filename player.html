@@ -4,12 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
 <title>QuizBuzz – Spieler</title>
-<link rel="stylesheet" href="shared.css?v=20261022b">
-<script src="firebase-config.js?v=20261022b"></script>
+<link rel="stylesheet" href="shared.css?v=20261220a">
+<script src="firebase-config.js?v=20261220a"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
-<script src="shared.js?v=20261022b"></script>
+<script src="shared.js?v=20261220a"></script>
 <script src="fx.js?v=2"></script>
 <style>
 html { height: 100%; }
@@ -626,6 +626,7 @@ let lastQFingerprint = null;
 let lastFxQId = null;
 let lastFxReveal = false;
 let lastFxMedia = false;
+let lastFxHints = 0;
 
 // ─── Audio Boost (Web Audio gain, mirrors host's slider) ──
 let audioCtx = null;
@@ -762,9 +763,26 @@ function renderQuestion() {
   // audio is already playing - rebuilding innerHTML on those destroys the
   // live <audio> element mid-playback (duration shows, but sound stops
   // instantly). Fields that are pure sync signals are deliberately excluded.
-  const qFingerprint = [q.id, phase, mediaRevealed, revealMediaRevealed, showAnswer, revealType, revealUrl].join('|');
+  const hintsShown = clampHints(q, session?.hintsShown);
+  const qFingerprint = [q.id, phase, mediaRevealed, revealMediaRevealed, showAnswer, revealType, revealUrl, hintsShown].join('|');
   if (qFingerprint !== lastQFingerprint) {
     lastQFingerprint = qFingerprint;
+
+    // Große Rätselanzeige, Hinweise (Wer bin ich?), Stille-Post-Schritte
+    let puzzleHtml = buildDisplayHtml(q);
+    let afterRevealHtml = '';
+    if (qHints(q).length) {
+      if (!showAnswer) {
+        puzzleHtml += `<div class="hint-points"><span class="hp-num">${hintPoints(q, hintsShown)}</span>
+          <span class="hp-label">${hintPoints(q, hintsShown) === 1 ? 'Punkt' : 'Punkte'} jetzt · Hinweis ${hintsShown}/${hintMax(q)}</span></div>`;
+      }
+      puzzleHtml += buildHintsHtml(q, hintsShown, showAnswer ? 'reveal' : 'player');
+    } else if (qSteps(q).length) {
+      if (showAnswer) afterRevealHtml += buildStepsHtml(q, 0, 'full');
+      else if (hintsShown) puzzleHtml += `<div class="hint-points"><span class="hp-num">${hintPoints(q, hintsShown)}</span>
+          <span class="hp-label">${hintPoints(q, hintsShown) === 1 ? 'Punkt' : 'Punkte'} jetzt</span></div>` + buildStepsHtml(q, hintsShown, 'ladder');
+    }
+    if (showAnswer && q.explain) afterRevealHtml += `<div class="q-explain">💡 ${esc(q.explain)}</div>`;
 
     // Crossfade if both question image AND reveal image are visible
     const hasQuestionImg = (q.type === 'image' || q.type === 'combo') && q.imageUrl;
@@ -792,16 +810,26 @@ function renderQuestion() {
     qDisp.innerHTML = `
       <div class="q-phase-hint">${typeIcon[q.type]||'📝'} ${phase === 'reveal' ? 'Auflösung' : 'Aktuelle Frage'}</div>
       <div class="q-text-player">${esc(q.question || '')}</div>
+      ${puzzleHtml}
       ${combinedMedia}
-      ${revealHtml}`;
+      ${revealHtml}
+      ${afterRevealHtml}`;
 
     if (q.id !== lastFxQId) {
       lastFxQId = q.id;
       lastFxReveal = showAnswer;
       lastFxMedia = mediaRevealed;
+      lastFxHints = hintsShown;
       fxReplay(qDisp, 'fx-slide-in');
     } else {
-      if (showAnswer && !lastFxReveal) fxReplay(qDisp.querySelector('.q-reveal-box'), 'fx-pop');
+      if (showAnswer && !lastFxReveal) {
+        fxReplay(qDisp.querySelector('.q-reveal-box'), 'fx-pop');
+        fxReplay(qDisp.querySelector('.steps-box'), 'fx-rise');
+      }
+      // neuer Hinweis / neuer Rückwärts-Schritt: weich einblenden
+      if (hintsShown > lastFxHints && !showAnswer) {
+        fxReplay(qDisp.querySelector('.hint-list li.now') || qDisp.querySelector('.steps-box.ladder .step:last-child'), 'fx-rise');
+      }
       // Fragebild/-video wird aufgedeckt: langsam einblenden statt hart erscheinen
       if (mediaRevealed && !lastFxMedia) {
         const media = qDisp.querySelector('.q-image-player:not(.cf-answer):not(.cf-solo-answer), #player-video, iframe');
@@ -810,6 +838,7 @@ function renderQuestion() {
     }
     lastFxReveal = showAnswer;
     lastFxMedia = mediaRevealed;
+    lastFxHints = hintsShown;
 
     // Wire audio-boost gain onto freshly rendered audio elements
     wireAudioBoost(document.getElementById('player-audio'));

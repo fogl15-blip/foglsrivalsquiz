@@ -4,11 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QuizBuzz – OBS Overlay</title>
-<script src="firebase-config.js?v=20261022b"></script>
+<script src="firebase-config.js?v=20261220a"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
-<script src="shared.js?v=20261022b"></script>
+<script src="shared.js?v=20261220a"></script>
 <script src="fx.js?v=2"></script>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@300;400;500;600&display=swap');
@@ -129,6 +129,31 @@
   }
   .pc-pts-label { font-size: 0.6rem; color: rgba(255,255,255,0.3); text-align: right; text-transform: uppercase; letter-spacing: 0.08em; }
 
+  /* ── Rätselanzeige, Hinweise, Stille Post ── */
+  .q-display-big {
+    font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 2.2rem; line-height: 1.15;
+    color: #fff; text-align: center; letter-spacing: 0.04em; padding: 4px 0;
+  }
+  .hint-points { display: none; }
+  .hint-list { list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  .hint-list li {
+    display: grid; grid-template-columns: 3em minmax(0,1fr); gap: 8px; align-items: baseline;
+    font-size: 0.9rem; color: #e8eaf6; line-height: 1.3;
+    background: rgba(255,255,255,0.05); border-radius: 7px; padding: 5px 10px;
+  }
+  .hint-list li b { font-family: 'Rajdhani', sans-serif; color: #ffd54f; }
+  .hint-list li.now { outline: 1px solid #ffd54f; }
+  .hint-list li.closed { opacity: 0.35; }
+  .steps-title { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #8896ff; margin-bottom: 4px; }
+  .steps { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+  .steps .step { display: inline-flex; align-items: baseline; gap: 5px; background: rgba(136,150,255,0.12); border-radius: 14px; padding: 3px 10px; }
+  .steps .step.twist { background: rgba(255,213,79,0.18); }
+  .steps .step:not(:last-child)::after { content: '→'; color: rgba(255,255,255,0.35); margin-left: 4px; }
+  .step-lang { font-size: 0.6rem; font-weight: 700; color: rgba(255,255,255,0.45); text-transform: uppercase; }
+  .step-text { font-family: 'Rajdhani', sans-serif; font-size: 1rem; font-weight: 700; color: #fff; }
+  .step-de { display: none; }
+  .q-explain { font-size: 0.85rem; color: rgba(255,255,255,0.75); }
+
   @keyframes scoreFlash { 0%{transform:scale(1.35)} 100%{transform:scale(1)} }
   .score-flash { animation: scoreFlash 0.35s ease; display: inline-block; }
 </style>
@@ -155,6 +180,7 @@
       <span class="q-pts-label" id="q-pts-label"></span>
     </div>
     <div class="q-text" id="q-text"></div>
+    <div id="q-extra"></div>
   </div>
 
   <!-- Scoreboard -->
@@ -213,8 +239,19 @@ function renderQuestionCard(s) {
   document.getElementById('q-type-chip').textContent = (TYPE_ICON[q.type]||'📝') + ' ' + (TYPE_LABEL[q.type]||'Text');
   document.getElementById('q-type-chip').className = 'q-type-chip type-' + (q.type||'text');
   document.getElementById('q-cat-label').textContent = '';  // cats not loaded in overlay
-  document.getElementById('q-pts-label').textContent = (q.points||1) + ' Pkt.';
+  const shown = clampHints(q, s.hintsShown);
+  const revealed = s.answerRevealed === true;
+  document.getElementById('q-pts-label').textContent = isHintQ(q) && !revealed
+    ? hintPoints(q, shown) + ' Pkt. jetzt' : (q.points||1) + ' Pkt.';
   document.getElementById('q-text').textContent = q.question || '';
+
+  // Rätselanzeige, Hinweise, Stille-Post-Schritte (nur neu bauen, wenn sich etwas ändert)
+  let extra = buildDisplayHtml(q);
+  if (qHints(q).length) extra += buildHintsHtml(q, shown, revealed ? 'reveal' : 'player');
+  else if (qSteps(q).length) extra += revealed ? buildStepsHtml(q, 0, 'full') : buildStepsHtml(q, shown, 'ladder');
+  if (revealed && q.explain) extra += `<div class="q-explain">💡 ${esc(q.explain)}</div>`;
+  const box = document.getElementById('q-extra');
+  if (box._html !== extra) { box._html = extra; box.innerHTML = extra; }
 }
 
 function renderScoreboard(s) {

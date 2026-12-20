@@ -167,6 +167,68 @@ select.input { cursor: pointer; }
 .mt-8 { margin-top: 8px; }
 .mt-16 { margin-top: 16px; }
 
+/* ── Große Rätselanzeige (Emojis / Stille Post) ── */
+.q-display-big {
+  font-family: 'Rajdhani', sans-serif; font-weight: 700;
+  font-size: clamp(2rem, 6vw, 3.6rem); line-height: 1.2;
+  text-align: center; letter-spacing: 0.04em;
+  padding: 14px 10px; margin: 4px 0 6px;
+  background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+  border-radius: 12px; word-break: break-word;
+}
+
+/* ── Hinweise (Wer bin ich?) ── */
+.hint-points {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  font-family: 'Rajdhani', sans-serif; font-weight: 700;
+}
+.hint-points .hp-num { font-size: 2.4rem; line-height: 1; color: #ffd54f; }
+.hint-points .hp-label { font-size: 0.85rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+.hint-list { list-style: none; display: flex; flex-direction: column; gap: 6px; margin: 2px 0; }
+.hint-list li {
+  display: grid; grid-template-columns: 3.4em minmax(0, 1fr); gap: 10px; align-items: baseline;
+  background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+  border-radius: 9px; padding: 8px 12px; font-size: 0.95rem; line-height: 1.4;
+}
+.hint-list li b { font-family: 'Rajdhani', sans-serif; font-size: 1rem; color: #ffd54f; white-space: nowrap; }
+.hint-list li.now { border-color: #ffd54f; background: rgba(255,213,79,0.08); }
+.hint-list li.closed { opacity: 0.38; }
+.hint-list li.closed b { color: var(--muted); }
+
+/* ── Stille Post: Übersetzungsweg ── */
+.steps-box {
+  background: rgba(91,110,245,0.06); border: 1px solid rgba(91,110,245,0.25);
+  border-radius: 10px; padding: 10px 12px;
+}
+.steps-title {
+  font-size: 0.7rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+  color: #8896ff; margin-bottom: 6px;
+}
+.steps { list-style: none; display: flex; flex-direction: column; gap: 0; counter-reset: step; }
+.steps .step {
+  display: grid; grid-template-columns: 7.5em minmax(0, 1fr); column-gap: 10px; row-gap: 1px;
+  padding: 6px 0 6px 22px; position: relative; border-left: 2px solid rgba(136,150,255,0.35); margin-left: 6px;
+}
+.steps .step::before {
+  content: ''; position: absolute; left: -6px; top: 11px;
+  width: 10px; height: 10px; border-radius: 50%; background: #8896ff;
+}
+.steps .step:last-child { border-left-color: transparent; }
+.steps .step.twist::before { background: #ffd54f; box-shadow: 0 0 8px #ffd54f; }
+.step-lang { font-size: 0.75rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; padding-top: 2px; }
+.step-text { font-family: 'Rajdhani', sans-serif; font-size: 1.15rem; font-weight: 700; color: var(--text); }
+.step-de { grid-column: 2; font-size: 0.8rem; color: var(--muted); line-height: 1.35; }
+.steps .step.twist .step-de { color: #ffd54f; }
+.q-explain {
+  font-size: 0.9rem; color: var(--text); text-align: center; line-height: 1.45;
+  background: rgba(255,255,255,0.04); border: 1px dashed var(--border2); border-radius: 8px; padding: 8px 12px;
+}
+@media (max-width: 600px) {
+  .steps .step { grid-template-columns: 1fr; padding-left: 18px; }
+  .step-de { grid-column: 1; }
+  .hint-list li { font-size: 0.9rem; }
+}
+
 /* ── Rundenstatistik ── */
 .stats-list { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 .stats-card {

@@ -4,12 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QuizBuzz – Host</title>
-<link rel="stylesheet" href="shared.css?v=20261022b">
-<script src="firebase-config.js?v=20261022b"></script>
+<link rel="stylesheet" href="shared.css?v=20261220a">
+<script src="firebase-config.js?v=20261220a"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
-<script src="shared.js?v=20261022b"></script>
+<script src="shared.js?v=20261220a"></script>
 <script src="fx.js?v=2"></script>
 <style>
 /* ── Layout ── */
@@ -288,8 +288,21 @@ header nav a:hover { color: var(--text); }
 .pts-chip-correct.active { background: #22c55e; color: #fff; }
 .pts-chip-wrong:hover { background: rgba(239,68,68,0.2); }
 .pts-chip-wrong.active { background: #ef4444; color: #fff; }
+/* Automatische Punkte bei Hinweis-/Stille-Post-Fragen (folgen dem aufgedeckten Hinweis) */
+.pts-chip-correct.auto { flex: 1.4; background: rgba(255,213,79,0.16); color: #ffd54f; }
+.pts-chip-correct.auto.active { background: #ffd54f; color: #1a1300; }
+.pts-auto-note { font-size: 0.68rem; color: var(--muted); }
 
 .award-row { display: flex; gap: 8px; }
+
+/* ── Hinweis-Steuerung (Wer bin ich? / Stille Post) ── */
+.hint-panel { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.hint-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hint-controls .hint-points { margin-right: auto; }
+.host-explain {
+  font-size: 0.82rem; color: var(--muted); background: var(--surface2);
+  border: 1px dashed var(--border2); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px;
+}
 
 /* ── Mobile quick bar (only on small screens) ── */
 .quick-bar { display: none; }
@@ -408,12 +421,14 @@ header nav a:hover { color: var(--text); }
       <div style="display:flex;flex-direction:column;gap:6px;background:rgba(34,197,94,0.06);border:1px solid rgba(34,197,94,0.2);border-radius:8px;padding:10px;">
         <div style="font-size:0.68rem;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#22c55e;">✅ Richtig – Punkte für Buzzer</div>
         <div class="pts-chips" id="pts-chips-correct">
-          <button class="pts-chip-correct active" data-v="1">+1</button>
+          <button class="pts-chip-correct auto" id="pts-chip-auto" data-v="auto" style="display:none;" title="Punkte des aktuell aufgedeckten Hinweises">★</button>
+          <button class="pts-chip-correct" data-v="1">+1</button>
           <button class="pts-chip-correct" data-v="2">+2</button>
-          <button class="pts-chip-correct" data-v="3">+3</button>
+          <button class="pts-chip-correct active" data-v="3">+3</button>
           <button class="pts-chip-correct" data-v="5">+5</button>
           <button class="pts-chip-correct" data-v="10">+10</button>
         </div>
+        <div class="pts-auto-note" id="pts-auto-note" style="display:none;"></div>
         <button class="btn success sm w-full" onclick="awardPoints()">✅ Vergeben + Buzzer frei</button>
       </div>
 
@@ -421,8 +436,8 @@ header nav a:hover { color: var(--text); }
       <div style="display:flex;flex-direction:column;gap:6px;background:rgba(239,68,68,0.06);border:1px solid rgba(239,68,68,0.2);border-radius:8px;padding:10px;">
         <div style="font-size:0.68rem;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#ef4444;">❌ Falsch – Punkte für alle anderen</div>
         <div class="pts-chips" id="pts-chips-wrong">
-          <button class="pts-chip-wrong active" data-v="0">+0</button>
-          <button class="pts-chip-wrong" data-v="1">+1</button>
+          <button class="pts-chip-wrong" data-v="0">+0</button>
+          <button class="pts-chip-wrong active" data-v="1">+1</button>
           <button class="pts-chip-wrong" data-v="2">+2</button>
           <button class="pts-chip-wrong" data-v="3">+3</button>
           <button class="pts-chip-wrong" data-v="5">+5</button>
@@ -615,6 +630,7 @@ function renderAll() {
   renderPlayers();
   renderBuzzOrder();
   renderAwardSelect();
+  syncChipUi();
   renderCurrentQuestion();
   renderAnswerRevealBtn();
   renderHostStats();
@@ -788,30 +804,99 @@ function renderAwardSelect() {
 
 document.querySelectorAll('.pts-chip-correct').forEach(btn => {
   btn.addEventListener('click', () => {
-    selectedPtsCorrect = parseInt(btn.dataset.v);
-    document.querySelectorAll('.pts-chip-correct').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
+    if (btn.dataset.v === 'auto') autoPts = true;
+    else { autoPts = false; selectedPtsCorrect = parseInt(btn.dataset.v); }
+    syncChipUi();
   });
 });
 document.querySelectorAll('.pts-chip-wrong').forEach(btn => {
   btn.addEventListener('click', () => {
     selectedPtsWrong = parseInt(btn.dataset.v);
-    document.querySelectorAll('.pts-chip-wrong').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
+    syncChipUi();
   });
 });
+
+// ─── Hinweis-Fragen: automatische Punkte + passende Voreinstellungen ──
+let autoPts = false;          // ★-Chip aktiv: Punkte folgen dem aufgedeckten Hinweis
+let defaultsMode = 'normal';  // 'normal' | 'hints' | 'steps'
+let manualPrefs = null;       // Einstellungen von vor der Hinweis-Frage, danach zurück
+
+function currentQ() { return currentQId ? questions[currentQId] : null; }
+function autoPtsActive() { const q = currentQ(); return autoPts && !!q && isHintQ(q); }
+function correctPtsNow() {
+  return autoPtsActive() ? hintPoints(currentQ(), session?.hintsShown) : selectedPtsCorrect;
+}
+
+function syncChipUi() {
+  const q = currentQ();
+  const hintQ = !!q && isHintQ(q);
+  const auto = document.getElementById('pts-chip-auto');
+  const note = document.getElementById('pts-auto-note');
+  if (auto) {
+    auto.style.display = hintQ ? '' : 'none';
+    if (hintQ) auto.textContent = '★ +' + hintPoints(q, session?.hintsShown);
+  }
+  if (note) {
+    note.style.display = hintQ ? '' : 'none';
+    note.textContent = hintQ ? (qHints(q).length
+      ? '★ = Punkte des aktuellen Hinweises (10 → 1)'
+      : '★ = Punkte nach aufgedeckten Rückwärts-Schritten') : '';
+  }
+  document.querySelectorAll('.pts-chip-correct').forEach(b => b.classList.toggle('active',
+    b.dataset.v === 'auto' ? autoPtsActive() : (!autoPtsActive() && parseInt(b.dataset.v) === selectedPtsCorrect)));
+  document.querySelectorAll('.pts-chip-wrong').forEach(b => b.classList.toggle('active', parseInt(b.dataset.v) === selectedPtsWrong));
+}
+
+// 10-Hinweise-Fragen: ★-Punkte, Falsch = +0 für die anderen und Buzzer-Sperre an
+// (sonst könnte man bei jedem Hinweis gefahrlos raten). Danach alte Einstellung zurück.
+function applyQuestionDefaults(q) {
+  const mode = qHints(q).length ? 'hints' : qSteps(q).length ? 'steps' : 'normal';
+  if (defaultsMode === 'normal' && mode !== 'normal') {
+    manualPrefs = { correct: selectedPtsCorrect, wrong: selectedPtsWrong, lock: wrongLockEnabled };
+  }
+  if (mode === 'hints') {
+    autoPts = true; selectedPtsWrong = 0; setWrongLock(true);
+  } else if (mode === 'steps') {
+    autoPts = true;
+    if (manualPrefs) { selectedPtsWrong = manualPrefs.wrong; setWrongLock(manualPrefs.lock); }
+  } else {
+    autoPts = false;
+    if (manualPrefs) {
+      selectedPtsCorrect = manualPrefs.correct; selectedPtsWrong = manualPrefs.wrong;
+      setWrongLock(manualPrefs.lock); manualPrefs = null;
+    }
+  }
+  defaultsMode = mode;
+  syncChipUi();
+}
+
+async function nextHint() {
+  const q = currentQ();
+  if (!q || !isHintQ(q)) return;
+  const cur = clampHints(q, session?.hintsShown);
+  if (cur >= hintMax(q)) return;
+  await update('session', { hintsShown: cur + 1 });
+}
+async function prevHint() {
+  const q = currentQ();
+  if (!q || !isHintQ(q)) return;
+  const cur = clampHints(q, session?.hintsShown);
+  if (cur <= hintsInitial(q)) return;
+  await update('session', { hintsShown: cur - 1 });
+}
 
 async function awardPoints() {
   const pid = document.getElementById('award-player-sel').value;
   if (!pid) { showToast('Spieler auswählen!', 'err'); return; }
   const cur = session?.players?.[pid]?.score || 0;
+  const pts = correctPtsNow();
   await firebase.database().ref().update({
-    [`session/players/${pid}/score`]: cur + selectedPtsCorrect,
-    'session/lastAward': { type: 'correct', pid, pts: selectedPtsCorrect, ts: Date.now() }
+    [`session/players/${pid}/score`]: cur + pts,
+    'session/lastAward': { type: 'correct', pid, pts, ts: Date.now() }
   });
   incStat(pid, 'correct');
   triggerSound('Richtig');
-  showToast(`✅ +${selectedPtsCorrect} Pkt. → ${session?.players?.[pid]?.name || pid}`, 'ok');
+  showToast(`✅ +${pts} Pkt. → ${session?.players?.[pid]?.name || pid}`, 'ok');
   await resetBuzzers(); // clears lockedPlayers too
 }
 
@@ -890,11 +975,13 @@ function renderQPanel() {
   const typeIcon = { text:'📝', image:'🖼️', audio:'🎵', video:'🎬', combo:'🎯' };
   list.innerHTML = sorted.map(([id,q], i) => {
     const done = doneQIds.has(id);
+    const icon = qHints(q).length ? '💡' : qSteps(q).length ? '🔁' : (typeIcon[q.type] || '📝');
+    const label = q.display ? q.display + ' · ' + (q.question || '') : (q.question || '(keine Frage)');
     return `<div class="q-panel-item ${currentQId===id?'active':''} ${done?'done':''}"
                onclick="loadQuestion('${id}')">
       <span class="q-panel-num">${i+1}</span>
-      <span class="q-panel-type">${typeIcon[q.type]||'📝'}</span>
-      <span class="q-panel-text">${esc(q.question||'(keine Frage)')}</span>
+      <span class="q-panel-type">${icon}</span>
+      <span class="q-panel-text">${esc(label)}</span>
       ${done ? '<span class="q-panel-done">✓</span>' : ''}
     </div>`;
   }).join('');
@@ -906,6 +993,8 @@ function loadQuestion(id) {
   answersRevealed = false;
   clearInterval(timerInterval);
   hostClipStopAt = null;
+  if (session) session.hintsShown = hintsInitial(questions[id]);   // sofort, nicht erst nach dem DB-Echo
+  applyQuestionDefaults(questions[id]);
   // Auto-release buzzers + clear locked players when new question loads
   update('session', {
     mediaRevealed: false, mediaAction: null, mediaTime: 0, mediaStopAt: null,
@@ -913,6 +1002,7 @@ function loadQuestion(id) {
     answerRevealed: false,
     playerAnswersRevealed: false,
     finalStatsRevealed: false,
+    hintsShown: hintsInitial(questions[id]),
     locked: false,
     buzzer: { order: [], firstId: null },
     lockedPlayers: []
@@ -945,8 +1035,9 @@ function renderCurrentQuestion() {
   const revealMediaRevealed = session?.revealMediaRevealed || false;
 
   const directVideo = q.type === 'video' && q.videoUrl && !/(?:youtube\.com\/watch\?v=|youtu\.be\/)/.test(q.videoUrl);
+  const hintsShown = clampHints(q, session?.hintsShown);
   // mediaRevealed flips on first play of a local video; rebuilding then would kill the playing <video>
-  const qFingerprint = [currentQId, directVideo ? 'v' : mediaRevealed, revealMediaRevealed, answersRevealed].join('|');
+  const qFingerprint = [currentQId, directVideo ? 'v' : mediaRevealed, revealMediaRevealed, answersRevealed, hintsShown].join('|');
   if (qFingerprint === lastQFingerprint) {
     applyAudioBoostDb(session?.audioBoostDb || 0);
     return;
@@ -1069,6 +1160,36 @@ function renderCurrentQuestion() {
       </div>`;
   }
 
+  // Große Rätselanzeige, Hinweise (Wer bin ich?) und Übersetzungsweg (Stille Post)
+  let puzzleHtml = buildDisplayHtml(q);
+  if (qHints(q).length) {
+    const max = hintMax(q);
+    puzzleHtml += `
+      <div class="hint-panel">
+        <div class="hint-controls">
+          <div class="hint-points"><span class="hp-num">${hintPoints(q, hintsShown)}</span>
+            <span class="hp-label">Punkte jetzt · Hinweis ${hintsShown}/${max}</span></div>
+          <button class="btn ghost sm" onclick="prevHint()" ${hintsShown <= hintsInitial(q) ? 'disabled' : ''} title="Letzten Hinweis wieder verbergen">↩</button>
+          <button class="btn success sm" onclick="nextHint()" ${hintsShown >= max ? 'disabled' : ''} title="Taste H">➕ Nächster Hinweis</button>
+        </div>
+        ${buildHintsHtml(q, hintsShown, answersRevealed ? 'reveal' : 'host')}
+      </div>`;
+  } else if (qSteps(q).length) {
+    const max = hintMax(q);
+    puzzleHtml += `
+      <div class="hint-panel">
+        <div class="hint-controls">
+          <div class="hint-points"><span class="hp-num">${hintPoints(q, hintsShown)}</span>
+            <span class="hp-label">Punkte jetzt · ${hintsShown}/${max} Schritte zurück</span></div>
+          <button class="btn ghost sm" onclick="prevHint()" ${hintsShown <= 0 ? 'disabled' : ''} title="Letzten Schritt wieder verbergen">↩</button>
+          <button class="btn success sm" onclick="nextHint()" ${hintsShown >= max ? 'disabled' : ''} title="Taste H">⏪ Schritt zurück zeigen (−1 Pkt.)</button>
+        </div>
+        ${buildStepsHtml(q, hintsShown, 'full')}
+        ${hintsShown && !answersRevealed ? `<div style="font-size:0.75rem;color:var(--muted);">Spieler sehen gerade die letzten ${hintsShown} Zwischenschritte.</div>` : ''}
+      </div>`;
+  }
+  if (q.explain) puzzleHtml += `<div class="host-explain">💡 Erklärung (sehen alle bei der Auflösung): ${esc(q.explain)}</div>`;
+
   const answerHtml = `
     <div class="q-answer-reveal">✅ Antwort: ${esc(q.answer || '–')}</div>
     ${q.hostNote ? `<div style="font-size:0.82rem;color:var(--muted);background:var(--surface2);border:1px dashed var(--border2);border-radius:8px;padding:8px 12px;">📝 Nur für dich: ${esc(q.hostNote)}</div>` : ''}
@@ -1086,10 +1207,11 @@ function renderCurrentQuestion() {
       <div class="q-type-row">
         <span class="q-type-chip ${typeCls[q.type]}">${typeIcon[q.type]} ${typeLabel[q.type]}</span>
         ${catBadge}
-        <span class="q-num-chip" style="margin-left:8px;">${q.points||1} Pkt.</span>
+        <span class="q-num-chip" style="margin-left:8px;">${isHintQ(q) ? hintPoints(q, hintsShown) + ' Pkt. jetzt' : (q.points||1) + ' Pkt.'}</span>
         ${q.timeLimit ? `<span class="q-timer-display" id="q-timer">⏱ ${q.timeLimit}s</span>` : ''}
       </div>
       <div class="q-text">${esc(q.question)}</div>
+      ${puzzleHtml}
       ${mediaHtml}
       ${answerHtml}
       ${revealMediaHtml}
@@ -1209,8 +1331,9 @@ async function resetSession() {
 }
 
 // ─── Wrong Lock Toggle ───────────────────────────────
-function toggleWrongLock() {
-  wrongLockEnabled = !wrongLockEnabled;
+function toggleWrongLock() { setWrongLock(!wrongLockEnabled); }
+function setWrongLock(on) {
+  wrongLockEnabled = !!on;
   const toggle = document.getElementById('lock-toggle');
   const knob   = document.getElementById('lock-toggle-knob');
   const label  = document.getElementById('lock-toggle-label');
@@ -1317,6 +1440,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft')  prevQ();
   if (e.key === ' ') { e.preventDefault(); toggleBuzzer(); }
   if (e.key === 'r' || e.key === 'R') resetBuzzers();
+  if (e.key === 'h' || e.key === 'H') nextHint();
 });
 </script>
 </body>

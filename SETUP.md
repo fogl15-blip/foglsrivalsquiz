@@ -75,6 +75,15 @@ npx serve .
 | 🎬 Video | YouTube-Link oder MP4-URL |
 | 🎯 Bild+Text | Bild + zusätzlicher Fragetext |
 
+### Spezialrunden (im Frage-Dialog unter „🧩 Spezialrunden“)
+
+| Feld | Wirkung |
+|---|---|
+| Große Rätselanzeige | Großer Text für alle, z. B. Emojis oder der „verstümmelte“ Name bei Stille Post |
+| Erklärung | Sehen alle erst bei der Auflösung (z. B. warum die Emojis passen) |
+| Hinweise (eine Zeile pro Hinweis) | „Wer bin ich?“: der erste Hinweis ist sofort sichtbar, der Host deckt weitere auf (Taste `H`). Punkte: Startwert (Standard 10), je Hinweis 1 weniger. „Richtig“ vergibt automatisch den aktuellen Wert (★), „Falsch“ gibt +0 und sperrt den Spieler für die Frage. |
+| Stille Post (Sprache \| Text \| Bedeutung \| ⚡) | Übersetzungsweg; ⚡ markiert die Stelle, an der die Bedeutung kippt. Bei der Auflösung sehen alle den ganzen Weg. Kommt keiner drauf, deckt „Schritt zurück“ (Taste `H`) den Weg rückwärts auf – je Schritt 1 Punkt weniger. |
+
 ## Quiz-Ablauf
 
 1. **Editor**: Kategorien anlegen, Fragen erstellen
@@ -91,6 +100,7 @@ npx serve .
 | `←` | Vorherige Frage |
 | `Leertaste` | Buzzer sperren/freigeben |
 | `R` | Buzzer zurücksetzen |
+| `H` | Nächster Hinweis / Stille Post: Schritt zurück |
 
 ---
 
